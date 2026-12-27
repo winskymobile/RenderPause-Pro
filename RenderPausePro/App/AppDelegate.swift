@@ -4,6 +4,11 @@ import AppKit
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+#if DEBUG
+        // Hosted tests must not run the live monitoring agent or check for updates.
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+            || NSClassFromString("XCTestCase") != nil { return }
+#endif
         installMainMenu()
         AppController.shared.start()
     }

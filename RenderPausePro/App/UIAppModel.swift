@@ -3,6 +3,26 @@ import Combine
 import Foundation
 import SwiftUI
 
+/// Preferences and the status menu both describe each rule independently of the master switch.
+enum RuleStatus: String {
+    case monitoring = "监控中"
+    case notRunning = "未运行"
+    case hidden = "已隐藏"
+    case disabled = "已关闭"
+
+    init(rule: AppRule, session: WatchState, isRunning: Bool) {
+        if !rule.enabled {
+            self = .disabled
+        } else if session == .optimized {
+            self = .hidden
+        } else {
+            self = isRunning ? .monitoring : .notRunning
+        }
+    }
+
+    var labelOpacity: Double { self == .notRunning ? 0.65 : 1 }
+}
+
 /// Thin UI-facing model so SwiftUI views refresh when stores change.
 @MainActor
 final class UIAppModel: ObservableObject {
@@ -14,7 +34,7 @@ final class UIAppModel: ObservableObject {
     @Published private(set) var accessibilityTrusted: Bool = false
     @Published private(set) var todayOptimizeCount: Int = 0
     /// Per-rule session state for prefs list (mirrors menu bar).
-    @Published private(set) var ruleStatuses: [String: WatchState] = [:]
+    @Published private(set) var ruleStatuses: [String: RuleStatus] = [:]
     @Published var selectedRuleIDs: Set<String> = []
 
     private var refreshTimer: Timer?
@@ -57,34 +77,34 @@ final class UIAppModel: ObservableObject {
         rules = controller.ruleStore.rules
         settings = controller.settingsStore.settings
         logEntries = Array(controller.actionLog.entries.prefix(80))
-        todayOptimizeCount = controller.actionLog.todayOptimizeCount()
-        accessibilityTrusted = PermissionGate.isAccessibilityTrusted()
-        refreshRuleStatuses()
+        refreshLight()
     }
 
     func refreshLight() {
-        accessibilityTrusted = PermissionGate.isAccessibilityTrusted()
-        todayOptimizeCount = controller.actionLog.todayOptimizeCount()
+        let trusted = PermissionGate.isAccessibilityTrusted()
+        let count = controller.actionLog.todayOptimizeCount()
+        if accessibilityTrusted != trusted { accessibilityTrusted = trusted }
+        if todayOptimizeCount != count { todayOptimizeCount = count }
         refreshRuleStatuses()
     }
 
-    private func refreshRuleStatuses() {
-        var map: [String: WatchState] = [:]
-        for rule in controller.ruleStore.rules {
-            map[rule.bundleID] = controller.sessionStore.state(for: rule.bundleID)
-        }
-        ruleStatuses = map
+    // Take one snapshot per refresh, even for a long roster.
+    static func runningBundleIDs() -> Set<String> {
+        Set(NSWorkspace.shared.runningApplications.compactMap { $0.isTerminated ? nil : $0.bundleIdentifier })
     }
 
-    /// Same copy as menu bar app rows: 已隐藏 / 监控中 / 未运行 / 已关闭.
-    func statusText(for rule: AppRule) -> String {
-        let session = ruleStatuses[rule.bundleID] ?? .watched
-        let running = controller.workspace.runningApp(bundleID: rule.bundleID) != nil
-        return MenuBarMenuItemFactory.statusText(
-            enabled: rule.enabled,
-            session: session,
-            isRunning: running
-        )
+    private func refreshRuleStatuses() {
+        let running = Self.runningBundleIDs()
+        var map: [String: RuleStatus] = [:]
+        for rule in controller.ruleStore.rules {
+            let session = controller.sessionStore.state(for: rule.bundleID)
+            map[rule.bundleID] = RuleStatus(rule: rule, session: session, isRunning: running.contains(rule.bundleID))
+        }
+        if ruleStatuses != map { ruleStatuses = map }
+    }
+
+    func status(for rule: AppRule) -> RuleStatus {
+        ruleStatuses[rule.bundleID] ?? (rule.enabled ? .notRunning : .disabled)
     }
 
     // MARK: - Actions
@@ -100,10 +120,7 @@ final class UIAppModel: ObservableObject {
         } catch {
             // Re-sync UI to actual state
             refresh()
-            let alert = NSAlert()
-            alert.messageText = "无法更新登录项"
-            alert.informativeText = error.localizedDescription
-            alert.runModal()
+            LoginFailureView.present(message: error.localizedDescription)
         }
     }
 
@@ -201,10 +218,10 @@ final class UIAppModel: ObservableObject {
         controller.closeOnboarding()
     }
 
-    func icon(for bundleID: String) -> NSImage {
+    static func appIcon(for bundleID: String) -> NSImage {
         if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
             return NSWorkspace.shared.icon(forFile: url.path)
         }
-        return NSImage(systemSymbolName: "app", accessibilityDescription: nil) ?? NSImage()
+        return NSWorkspace.shared.icon(for: .applicationBundle)
     }
 }

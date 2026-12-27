@@ -203,13 +203,19 @@ final class AppController {
     func showOnboarding() {
         let model = UIAppModel(controller: self)
         let hosting = NSHostingController(rootView: OnboardingView(model: model))
+        hosting.safeAreaRegions = []
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 440, height: 380),
-            styleMask: [.titled, .closable],
+            styleMask: [.titled, .closable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
         window.title = "欢迎使用 RenderPause Pro"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
+        window.isMovableByWindowBackground = true
+        window.backgroundColor = NSColor(resource: .forestSurface)
         window.contentViewController = hosting
         window.setContentSize(NSSize(width: 440, height: 380))
         window.center()

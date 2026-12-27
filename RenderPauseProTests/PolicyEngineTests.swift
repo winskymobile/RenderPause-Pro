@@ -152,9 +152,11 @@ final class PolicyEngineTests: XCTestCase {
             frontmostBundleID: "com.apple.finder",
             running: [snap(id: "com.demo.app", since: 30)]
         )
-        XCTAssertTrue(cmds.contains(where: {
-            if case .optimize(_, .minimize, _) = $0 { return true }
-            return false
-        }))
+        // A saved minimize preference is ignored in the hide-only build.
+        let expected: OptimizeAction = FeatureFlags.allowMinimizeMode ? .minimize : .hide
+        XCTAssertEqual(cmds, [
+            .optimize(bundleID: "com.demo.app", action: expected, reason: "background+30s"),
+            .setState(bundleID: "com.demo.app", state: .optimized)
+        ])
     }
 }
